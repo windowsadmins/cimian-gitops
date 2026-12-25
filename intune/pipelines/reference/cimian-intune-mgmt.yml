@@ -10,8 +10,8 @@
 # Come here when you want to see how it is really wired, or what a stage does
 # that the sample omits.
 #
-# Sanitized: service connection, variable group, storage account and container
-# names are placeholders; any Teams webhook reads from the variable group
+# Sanitized: service connection, variable group, storage account, container and
+# blob names are placeholders; any Teams webhook reads from the variable group
 # rather than being hardcoded.
 #
 # ───────────────────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@ trigger:
     include:
       - profiles/**
       - deployment/manifests/**
-      - remediation/**
+      - remediations/**
 
 # Scheduled reconcile, mirroring the Munki sibling pipeline. The manifests are the
 # source of truth for group membership, but a commit-only trigger means membership
@@ -44,24 +44,14 @@ trigger:
 # wrong groups indefinitely. This runs the group-membership sync over ALL manifests
 # on a bounded cadence so Windows membership cannot drift, exactly as Munki does for
 # macOS. Push/assign stages are gated off via ReconcileOnly.
-# PAUSED, before this schedule ever fired. Enabling it exposed a pre-existing
-# disagreement between the inventory projection and live group membership that
-# nothing had ever enforced, because this pipeline had no schedule at all. A
-# full reconcile on that day's inventory would have removed several hundred
-# devices from the groups this pipeline targets -- entire labs at a time --
-# stripping their policy assignments.
-#
-# The sync was behaving as specified; the inventory was what disagreed with
-# reality. The tell is a device the projection places in a parent group while
-# its catalog/area do not match the leaf: it is simultaneously missing from one
-# group and slated for removal from another. When a reconcile forecasts removals
-# in the hundreds, suspect the data before the code.
-#
-# This is the general lesson, and it is why the floor and the removal cap exist:
-# a scheduled job that can remove things at fleet scale should not run until you
-# can PREDICT what it will remove, from the same code that does the removing.
-# Re-enable once those rows are reconciled. Commit-triggered runs are unaffected;
-# they only ever process the manifests a commit actually changed.
+# PAUSED. A full reconcile acts on whatever the inventory projection says, so if
+# the projection disagrees with live membership it removes devices from the
+# groups this pipeline targets and their policy assignments go with them. A
+# scheduled job that can remove things at fleet scale should not run until you
+# can PREDICT what it will remove, from the same code that does the removing;
+# that is why the floor and the removal cap exist. When a reconcile forecasts a
+# large removal, suspect the data before the code. Commit-triggered runs are
+# unaffected; they only ever process the manifests a commit actually changed.
 # schedules:
 #   - cron: "0 */2 * * *"
 #     displayName: "Every 2h: reconcile group membership"
@@ -74,7 +64,7 @@ pool:
   vmImage: 'windows-latest'
 
 variables:
-- group: cimian-repo-secrets
+- group: 'gitops-secrets'
 
 # Pipeline parameters for manual runs
 parameters:
@@ -361,9 +351,9 @@ stages:
 
               # Exclusion array - profiles to keep even if not in repo
               $ExcludeFromDeletion = @(
-                  "Security Patches for Issued Devices",
-                  "Security Patches for Pooled Devices",
-                  "Enable Location Service"
+                  "IssuedSecurityPatches",
+                  "PooledSecurityPatches",
+                  "EnableLocationService"
               )
 
               Import-Module powershell-yaml
@@ -658,10 +648,10 @@ stages:
               # registered) cannot do silently — they end up stuck "pending" forever.
               #
               # We compute a stable hash over the canonical payload we would send and
-              # stash it in the `description` field as a `[cimian-sync-hash:<hex>]`
+              # stash it in the `description` field as a `[sync-hash:<hex>]`
               # marker. Patch-Profile reads the marker back via GET and skips the PATCH
               # when it matches the locally-computed hash.
-              $script:CimianSyncHashTag = 'cimian-sync-hash'
+              $script:CimianSyncHashTag = 'sync-hash'
 
               function Get-StableJson {
                   param([Parameter(Mandatory)] $InputObject)
@@ -1080,7 +1070,7 @@ stages:
               }
 
 #------------------------------------------------------------------------------
-# STAGE 1.5: Push Settings Catalog Profiles from /profiles_catalog/*.yaml
+# STAGE 1.5: Push Settings Catalog Profiles from /profiles/*.yaml
 #------------------------------------------------------------------------------
 - stage: pushSettingsCatalogProfiles
   displayName: "Push Settings Catalog Profiles"
@@ -1226,12 +1216,12 @@ stages:
               $ChangedCatalogProfiles = "$(detectCatalogChanges.changedCatalogProfiles)"
 
               # Exclusion array - Settings Catalog policies to keep even if not in repo
-              # Supports exact matches and wildcard patterns (e.g., "Local Admins -*")
+              # Supports exact matches and wildcard patterns (e.g., "ExamplePrefix -*")
               $ExcludeFromDeletion = @(
-                  "Default Security Baseline",
-                  "Microsoft Edge Security Settings",
-                  # All Local Admin policies managed by entra-local-admin-policies-push.yml pipeline
-                  "Local Admins -*"
+                  "BaselineSecurity",
+                  "IssuedEdgePrefs",
+                  # Policies owned by another pipeline, matched by name prefix
+                  "ExamplePrefix -*"
               )
 
               Import-Module powershell-yaml
@@ -1382,7 +1372,7 @@ stages:
               # blind DELETE+RECREATE of Settings Catalog policies resets every
               # user/device evaluation, which strands the expired-cert / Entra-registered
               # cohort in "pending" forever.
-              $script:CimianSyncHashTag = 'cimian-sync-hash'
+              $script:CimianSyncHashTag = 'sync-hash'
 
               function Get-StableJson {
                   param([Parameter(Mandatory)] $InputObject)
@@ -1840,7 +1830,7 @@ stages:
                           $shouldExclude = $false
                           foreach ($pattern in $ExcludeFromDeletion) {
                               if ($pattern -like "*``**") {
-                                  # Wildcard pattern match (e.g., "Local Admins -*")
+                                  # Wildcard pattern match (e.g., "ExamplePrefix -*")
                                   if ($displayName -like $pattern) {
                                       $shouldExclude = $true
                                       break
@@ -1881,7 +1871,7 @@ stages:
                       $shouldExclude = $false
                       foreach ($pattern in $ExcludeFromDeletion) {
                           if ($pattern -like "*``**") {
-                              # Wildcard pattern match (e.g., "Local Admins -*")
+                              # Wildcard pattern match (e.g., "ExamplePrefix -*")
                               if ($displayName -like $pattern) {
                                   $shouldExclude = $true
                                   break
@@ -2010,7 +2000,7 @@ stages:
 #   hotpatchPolicy        → /deviceManagement/windowsQualityUpdatePolicies
 #
 # Expedited (`windowsQualityUpdateProfiles`) is NOT handled here — that's the
-# manual-trigger pipeline cimian-intune-windowspatch.yml. Assignments are
+# job of a separate manual-trigger pipeline. Assignments are
 # applied later by manageAssignments (Update Rings ride the existing
 # deviceConfigurations path; the other two have dedicated assign endpoints).
 #------------------------------------------------------------------------------
@@ -2121,7 +2111,7 @@ stages:
                   $base = "https://graph.microsoft.com/beta/deviceManagement/windowsFeatureUpdateProfiles"
                   $existing = (Invoke-Graph GET $base).value | Where-Object { $_.displayName -eq $y.displayName }
                   $u = $y.windowsUpdate
-                  # rolloutSettings: copy from YAML when populated (peak-season
+                  # rolloutSettings: copy from YAML when populated (a
                   # windowed rollout), otherwise send the empty offer-immediately
                   # shape. Graph rejects unknown keys so we pass only the three
                   # canonical fields.
@@ -2537,12 +2527,12 @@ stages:
         # sync straight out of this file and runs it against an in-memory Graph, so a
         # change that would strip the wrong platform, empty a group, or act on degraded
         # inventory fails here rather than against the live tenant.
-        - script: python3 tests/group_sync/test_sync.py
+        - script: python3 "$(GROUP_SYNC_TEST_SCRIPT)"
           displayName: "Test group membership sync"
         # And the mirror guard for the assignment side: a collapsed manifest parse
         # must not unassign a policy from every device. Imports the real
-        # pipelines/scripts/assign-groups.py, so it tests exactly what ships.
-        - script: python3 tests/assignment_guard/test_assignment_guard.py
+        # the assign-groups script, so it tests exactly what ships.
+        - script: python3 "$(ASSIGNMENT_GUARD_TEST_SCRIPT)"
           displayName: "Test assignment floor guards"
         - task: AzureCLI@2
           displayName: 'Acquire Graph API Token & Download intune.csv'
@@ -2555,8 +2545,8 @@ stages:
               Write-Host "##vso[task.setvariable variable=GRAPH_TOKEN;issecret=true]$token"
               az storage blob download `
                 --account-name $(INVENTORY_STORAGE_ACCOUNT) `
-                --container-name inventory-data `
-                --name production/intune.csv `
+                --container-name $(INVENTORY_CONTAINER) `
+                --name $(INVENTORY_BLOB_PATH) `
                 --file "$(Build.SourcesDirectory)/intune.csv" `
                 --auth-mode login
               Write-Host "##vso[task.setvariable variable=INTUNE_CSV_PATH]$(Build.SourcesDirectory)/intune.csv"
@@ -2975,7 +2965,7 @@ stages:
 
               def build_waterfall_groups(row):
                   """
-                  Build the full waterfall group hierarchy for a device, matching enrollment-intune.
+                  Build the full waterfall group hierarchy for a device, matching the enrollment consumer.
                   Returns list: ["Endpoints-All", "Endpoints-{usage}", ..., "Endpoints-{usage}-{catalog}-{area}-{location}"]
                   """
                   usage = row.get("usage", "").strip().replace(" ", "")
@@ -3131,7 +3121,7 @@ stages:
                   """
                   Targeted serial sync: for each serial, look up its group from computers.csv
                   and fetch a fresh object_id from Graph API, then add to the correct group.
-                  Additive only — does not remove members (full enrollment-intune handles cleanup).
+                  Additive only — does not remove members (the full enrollment consumer handles cleanup).
                   """
                   serials = [s.strip() for s in target_serials_raw.split(",") if s.strip()]
                   if not serials:
@@ -3182,7 +3172,7 @@ stages:
               def run_targeted_manifest_sync(graph, changed_paths):
                   """
                   Targeted manifest sync: fetches fresh object_ids from Graph API using
-                  computers.csv serials. Follows the enrollment-intune waterfall pattern,
+                  computers.csv serials. Follows the enrollment consumer's waterfall pattern,
                   adding each device to ALL hierarchical groups.
                   """
                   target_groups = {}
@@ -3459,7 +3449,7 @@ stages:
               # that devices flow through as they are (re)provisioned or retired. Their per-group
               # shrink is normal, not a degraded-inventory signature, so the per-group guard is
               # relaxed for them and their removals don't count toward the systemic whole-run guard.
-              # This is what lets the scheduled reconcile run unattended through lease-end batches.
+              # This is what lets the scheduled reconcile run unattended through bulk retirements.
               HIGH_CHURN_GROUPS = {
                   "Endpoints-Pooled-Intake",
                   "Endpoints-Pooled-Intake-Unplaced",
@@ -3508,8 +3498,8 @@ stages:
 
               def ensure_manifest_groups_exist(graph):
                   """Pre-create an EMPTY Entra group for every manifest-declared room, so the
-                  assignment stage can always resolve its target group -- including rooms whose
-                  devices have not migrated to Intune yet (no members -> membership sync never
+                  assignment stage can always resolve its target group -- including rooms with
+                  no enrolled devices yet (no members -> membership sync never
                   creates the group -> assignment aborts the whole run rather than unassign live
                   policy). Additive only: never edits or removes a group and never touches
                   membership. Best-effort -- a failure here must not abort the sync; the
@@ -3553,7 +3543,7 @@ stages:
                   graph = GraphClient(token)
 
                   # Ensure every manifest-declared room group exists (empty is fine) before the
-                  # membership diff or the downstream assignment stage runs, so a not-yet-migrated
+                  # membership diff or the downstream assignment stage runs, so a still-empty
                   # room never makes assignment abort the whole run. Additive and best-effort.
                   # Opt-in via env (like WHATIF / ALLOW_LARGE_SHRINK) so the hermetic sync tests
                   # that drive main() directly are unaffected; the pipeline sets it true.
@@ -3631,17 +3621,17 @@ stages:
             scriptType: pscore
             scriptLocation: inlineScript
             inlineScript: |
-              # Assignment logic lives in pipelines/scripts/assign-groups.py — kept out of
+              # Assignment logic lives in the assign-groups script — kept out of
               # inlineScript because a ~35KB inline exceeds the 32766-char INPUT_INLINESCRIPT
               # env-var limit. Run it from the checked-out repo (cwd = repo root so the
               # relative deployment/manifests and profiles paths resolve).
               Set-Location "$(Build.SourcesDirectory)"
-              python pipelines/scripts/assign-groups.py
+              python "$(ASSIGN_GROUPS_SCRIPT)"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Proactive remediations (deviceHealthScripts) from remediation/<Name>/.
-# Folds the retired standalone cimian-remediation-scripts.yml into this one
-# orchestration pipeline (Munki-parity with munki-intune-mgmt.yml's shell-script
+# Proactive remediations (deviceHealthScripts) from remediations/<Name>/.
+# Handled in this one
+# orchestration pipeline (parity with the Munki pipeline's shell-script
 # stage): upsert + ASSIGN (per manifest managed_scripts) + RECONCILE. Depends on
 # syncGroupMembership so the Endpoints-… groups exist before assignment.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3652,7 +3642,7 @@ stages:
   condition: not(failed('syncGroupMembership'))
   jobs:
     - job: remediationMgmt
-      displayName: "Upsert, assign & reconcile Intune proactive remediations from remediation/"
+      displayName: "Upsert, assign & reconcile Intune proactive remediations from remediations/"
       steps:
         - checkout: self
           fetchDepth: 1
@@ -3672,8 +3662,8 @@ stages:
             scriptType: pscore
             scriptLocation: inlineScript
             inlineScript: |
-              # Health-script logic lives in pipelines/scripts/manage-remediations.py
-              # (external, like assign-groups.py). Run from repo root so remediation/
+              # Health-script logic lives in the manage-remediations script
+              # (external, like assign-groups.py). Run from repo root so remediations/
               # and deployment/manifests/ resolve.
               Set-Location "$(Build.SourcesDirectory)"
-              python pipelines/scripts/manage-remediations.py
+              python "$(MANAGE_REMEDIATIONS_SCRIPT)"

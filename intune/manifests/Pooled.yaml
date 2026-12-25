@@ -1,5 +1,5 @@
-# Every multi-user / lab device. Maps to Devices-Shared.
-name: Shared
+# Every multi-user / lab device. Maps to Endpoints-Pooled.
+name: Pooled
 catalogs:
 - Production
 
@@ -16,9 +16,9 @@ conditional_items:
   managed_profiles:
   - ModernOSPrefs
 
-- condition: hostname BEGINSWITH "DESIGN"
+- condition: hostname BEGINSWITH "SCIENCE"
   managed_profiles:
-  - DesignLabPrefs
+  - ScienceLabPrefs
 
 managed_apps:
 - Company Portal
@@ -26,7 +26,7 @@ managed_apps:
 managed_profiles:
 - DisableCopilot
 - HideLockScreenClock
-- SharedWindowsUpdateRing
+- PooledWindowsUpdateRing
 
 managed_scripts:
 - ClearSoftwareCaches

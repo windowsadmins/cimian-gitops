@@ -3,9 +3,9 @@
 # same way in the same kind of file.
 #
 # Assignments are group NAMES; the pipeline resolves them to ids at deploy time.
-displayName: "Windows Update Ring - Shared"
+displayName: "Windows Update Ring - Pooled"
 description: "Deferred quality and feature updates for shared and lab PCs. Excludes kiosks."
-identifier: "com.example.gitops.SharedWindowsUpdateRing"
+identifier: "com.example.gitops.PooledWindowsUpdateRing"
 platform: windows10
 technologies: "mdm"
 version: "2026.09.10"
@@ -19,9 +19,9 @@ applicability:
 
 assignments:
   include:
-    - Devices-Shared
+    - Endpoints-Pooled
   exclude:
-    - Devices-Shared-Kiosk
+    - Endpoints-Pooled-Signage
 
 settingsCatalog:
   - id: device_vendor_msft_policy_config_update_deferqualityupdatesperiodindays

@@ -16,7 +16,7 @@ import consumers.cimian as cimian
 from consumers import registry
 
 HEADER = ",".join(cimian.EXPECTED_HEADER)
-ROW = "SAMPLEWIN001,Staff,IT,B1101,A001,Assigned,Active,Allocated,alex,Windows,Desktop,STAFF-IT-001"
+ROW = "SAMPLEWIN001,Office,Systems,114,A001,Issued,Active,Allocated,alex,Windows,Desktop,OFFICE-SYS-001"
 
 
 class Publish(unittest.TestCase):

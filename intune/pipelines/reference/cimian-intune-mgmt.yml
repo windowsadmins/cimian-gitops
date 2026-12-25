@@ -87,7 +87,7 @@ parameters:
   type: string
   default: ' '
 - name: targetManifest
-  displayName: 'Targeted manifest path (e.g. Assigned/Staff/IT)'
+  displayName: 'Targeted manifest path (e.g. Issued/Office/Systems)'
   type: string
   default: ' '
 - name: applyManagedExclusions
@@ -361,8 +361,8 @@ stages:
 
               # Exclusion array - profiles to keep even if not in repo
               $ExcludeFromDeletion = @(
-                  "Security Patches for Assigned Devices",
-                  "Security Patches for Shared Devices",
+                  "Security Patches for Issued Devices",
+                  "Security Patches for Pooled Devices",
                   "Enable Location Service"
               )
 
@@ -2612,12 +2612,12 @@ stages:
 
               # Intune's own operatingSystem value for this pipeline's platform. Distinct from
               # PLATFORM_FILTER above, which matches intune.csv's inventory-supplied column:
-              # that column has been wrong before (an iPad carried Platform=Macintosh), so the
+              # that column has been wrong before (a tablet carried a desktop platform value), so the
               # eviction guard is built from Graph, not from the CSV.
               INTUNE_OS_FILTER = "Windows"
 
               # Top-level usage roots that map to device hierarchy groups
-              USAGE_ROOTS = {"Assigned", "Shared"}
+              USAGE_ROOTS = {"Issued", "Pooled"}
 
               # Membership converges fully on every run -- the manifests are the source of truth
               # and a group left half-synced is drift. There is deliberately no cap on how many
@@ -2629,7 +2629,7 @@ stages:
               # machines. If any input looks degraded we abort the entire run before performing a
               # single write, and exit non-zero so the pipeline goes red. Refusing to act on bad
               # data is safe; acting on it is not; quietly skipping part of the work is neither.
-              MIN_INVENTORY_ROWS = 500          # intune.csv floor; the real file carries ~1500
+              MIN_INVENTORY_ROWS = 500          # intune.csv floor; set well below the real row count
               MIN_PLATFORM_DEVICES = 100        # floor for this platform's live Graph objects
               MIN_GROUP_RESOLUTION_RATIO = 0.95  # per-group serial -> Entra object resolution
               MIN_NONBLANK_RATIO = 0.95          # rows carrying a usable serial / usage value
@@ -2653,8 +2653,8 @@ stages:
               SKIP_MANIFESTS = {
                   "CoreManifest", "CoreApps", "CoreDrivers", "ManagementPrefs",
                   "ManagementTools", "ManagedApps", "Upkeep", "Bootstrap",
-                  "ProvisioningCurriculum", "ProvisioningFaculty", "ProvisioningKiosk",
-                  "ProvisioningStaff", "TestingApps", "Orphaned"
+                  "IntakeTeaching", "IntakeAcademic", "IntakeSignage",
+                  "IntakeOffice", "TestingApps", "Orphaned"
               }
 
 
@@ -2730,11 +2730,11 @@ stages:
                       return gid
 
                   def list_managed_group_names(self):
-                      """Return the set of existing 'Devices-' group displayNames in one
+                      """Return the set of existing 'Endpoints-' group displayNames in one
                       paged sweep, so the placeholder pass creates only the missing groups
                       instead of a find_group call per manifest node."""
                       names = set()
-                      url = (f"{GRAPH_BASE}/groups?$filter=startswith(displayName,'Devices-')"
+                      url = (f"{GRAPH_BASE}/groups?$filter=startswith(displayName,'Endpoints-')"
                              "&$select=displayName&$top=999")
                       while url:
                           r = _graph_call("get", url, headers=self._headers())
@@ -2956,7 +2956,7 @@ stages:
               def device_row_to_group_name(row):
                   """
                   Convert a computers.csv row to its Entra group name.
-                  Uses usage/catalog/area/location fields -> Devices-{usage}-{catalog}-{area}-{location}
+                  Uses usage/catalog/area/location fields -> Endpoints-{usage}-{catalog}-{area}-{location}
                   Drops empty trailing segments.
                   """
                   segments = []
@@ -2970,13 +2970,13 @@ stages:
                       return None
                   if segments[0] not in USAGE_ROOTS:
                       return None
-                  return "Devices-" + "-".join(segments)
+                  return "Endpoints-" + "-".join(segments)
 
 
               def build_waterfall_groups(row):
                   """
                   Build the full waterfall group hierarchy for a device, matching enrollment-intune.
-                  Returns list: ["Devices-All", "Devices-{usage}", ..., "Devices-{usage}-{catalog}-{area}-{location}"]
+                  Returns list: ["Endpoints-All", "Endpoints-{usage}", ..., "Endpoints-{usage}-{catalog}-{area}-{location}"]
                   """
                   usage = row.get("usage", "").strip().replace(" ", "")
                   catalog = row.get("catalog", "").strip().replace(" ", "")
@@ -2986,13 +2986,13 @@ stages:
                   if not usage or usage not in USAGE_ROOTS:
                       return []
 
-                  groups = ["Devices-All", f"Devices-{usage}"]
+                  groups = ["Endpoints-All", f"Endpoints-{usage}"]
                   if catalog:
-                      groups.append(f"Devices-{usage}-{catalog}")
+                      groups.append(f"Endpoints-{usage}-{catalog}")
                   if catalog and area:
-                      groups.append(f"Devices-{usage}-{catalog}-{area}")
+                      groups.append(f"Endpoints-{usage}-{catalog}-{area}")
                   if catalog and area and location:
-                      groups.append(f"Devices-{usage}-{catalog}-{area}-{location}")
+                      groups.append(f"Endpoints-{usage}-{catalog}-{area}-{location}")
 
                   return groups
 
@@ -3000,7 +3000,7 @@ stages:
               def parse_manifest_path_to_group(manifest_path):
                   """
                   Convert a manifest file path to its Entra group name.
-                  e.g. deployment/manifests/Assigned/Staff/IT.yaml -> Devices-Assigned-Staff-IT
+                  e.g. deployment/manifests/Issued/Office/Systems.yaml -> Endpoints-Issued-Office-Systems
                   Returns None if the manifest doesn't map to a device-hierarchy group.
                   """
                   path = manifest_path.replace("\\", "/")
@@ -3025,16 +3025,16 @@ stages:
                   if len(segments) > 4:
                       segments = segments[:4]
 
-                  return "Devices-" + "-".join(segments)
+                  return "Endpoints-" + "-".join(segments)
 
 
               def group_name_to_filter(group_name):
                   """
                   Convert a group name to intune.csv filter criteria.
-                  Devices-Assigned-Staff-IT -> {usage: Assigned, catalog: Staff, area: IT}
+                  Endpoints-Issued-Office-Systems -> {usage: Issued, catalog: Office, area: Systems}
                   """
                   parts = group_name.split("-")
-                  if len(parts) < 2 or parts[0] != "Devices":
+                  if len(parts) < 2 or parts[0] != "Endpoints":
                       return None
 
                   criteria = {}
@@ -3051,9 +3051,8 @@ stages:
                   """True for every Snipe-IT status that means the device is deployed.
 
                   The status label is not just "Active": the asset register also carries
-                  "Active (Legacy)", "Active (Buyouts)" and "Active (Lease End)" for
-                  machines that are in daily use but bought or leased under a different
-                  arrangement. Matching "Active" exactly treated all of them as retired
+                  qualified labels such as "Active (Example)" for machines that are in
+                  daily use but tracked under a different arrangement. Matching "Active" exactly treated all of them as retired
                   and dropped them from every desired set, which planned their removal
                   from every group they belong to -- taking their policy with them.
                   Retired/Donated/Recycled/Missing/Stolen/Damaged/Returned stay excluded.
@@ -3300,7 +3299,7 @@ stages:
 
                   # Build a fresh serial -> object_id map from Graph (never use stale CSV object_ids).
                   # Scoped to this pipeline's platform, so all_known_oids doubles as the eviction
-                  # guard: Devices-Shared and Devices-Assigned are mixed Windows/Mac groups and
+                  # guard: Endpoints-Pooled and Endpoints-Issued are mixed Windows/Mac groups and
                   # this sync must never remove a device Munki owns.
                   # This is 2 bulk API calls regardless of device count.
                   serial_to_oid = graph.build_serial_to_object_id_map(platform_filter=INTUNE_OS_FILTER)
@@ -3359,8 +3358,8 @@ stages:
                       #
                       # Devices in inventory that Intune has never seen are excluded: they are simply
                       # not enrolled, cannot be group members, and are a permanent feature of the
-                      # estate. Counting them made this check fire constantly on healthy data (79.7%
-                      # on the real tenant) while telling us nothing about Graph health.
+                      # estate. Counting them made this check fire constantly on healthy data (most
+                      # runs) while telling us nothing about Graph health.
                       enrolled = getattr(graph, "enrolled_serials", None)
                       expected_serials = matched_serials & enrolled if enrolled else matched_serials
                       expected_count = len(expected_serials)
@@ -3375,7 +3374,7 @@ stages:
 
                       to_add = desired_ids - current_ids
                       to_remove = current_ids - desired_ids
-                      # Only ever touch our own platform. Devices-Shared and Devices-Assigned are mixed
+                      # Only ever touch our own platform. Endpoints-Pooled and Endpoints-Issued are mixed
                       # Windows/Mac groups; the other platform's pipeline owns its members.
                       to_remove = to_remove & all_known_oids
 
@@ -3462,8 +3461,8 @@ stages:
               # relaxed for them and their removals don't count toward the systemic whole-run guard.
               # This is what lets the scheduled reconcile run unattended through lease-end batches.
               HIGH_CHURN_GROUPS = {
-                  "Devices-Shared-Provisioning",
-                  "Devices-Shared-Provisioning-Unallocated",
+                  "Endpoints-Pooled-Intake",
+                  "Endpoints-Pooled-Intake-Unplaced",
               }
               # Per-run SCOPED override: names listed in ALLOW_SHRINK_GROUPS bypass the per-group
               # shrink guard for THIS run only -- without disabling it for the rest of the estate the
@@ -3480,7 +3479,7 @@ stages:
 
 
               def _assignment_hierarchy_group_names():
-                  """Every Entra group an Assigned/** or Shared/** manifest can be a target
+                  """Every Entra group an Issued/** or Pooled/** manifest can be a target
                   for, derived exactly as the assignment stage derives it (root in
                   USAGE_ROOTS, capped at 4 segments -- usage/catalog/area/location). Applies
                   NO SKIP_MANIFESTS filter, so this set is a superset of what the assignment
@@ -3503,7 +3502,7 @@ stages:
                           continue
                       if len(segments) > 4:
                           segments = segments[:4]
-                      names.add("Devices-" + "-".join(segments))
+                      names.add("Endpoints-" + "-".join(segments))
                   return names
 
 
@@ -3518,7 +3517,7 @@ stages:
                   try:
                       desired = _assignment_hierarchy_group_names()
                       if not desired:
-                          log.info("Placeholder pass: no Assigned/Shared manifest groups derived; skipping.")
+                          log.info("Placeholder pass: no Issued/Pooled manifest groups derived; skipping.")
                           return
                       existing = graph.list_managed_group_names()
                       missing = sorted(n for n in desired if n not in existing)
@@ -3644,7 +3643,7 @@ stages:
 # Folds the retired standalone cimian-remediation-scripts.yml into this one
 # orchestration pipeline (Munki-parity with munki-intune-mgmt.yml's shell-script
 # stage): upsert + ASSIGN (per manifest managed_scripts) + RECONCILE. Depends on
-# syncGroupMembership so the Devices-… groups exist before assignment.
+# syncGroupMembership so the Endpoints-… groups exist before assignment.
 # ─────────────────────────────────────────────────────────────────────────────
 - stage: manageRemediationScripts
   displayName: "Manage Remediation Scripts"

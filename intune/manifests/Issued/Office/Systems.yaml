@@ -1,5 +1,5 @@
-# Maps to Devices-Assigned-Staff-IT.
-name: IT
+# Maps to Endpoints-Issued-Office-Systems.
+name: Systems
 managed_installs:
 - ExampleAdminTools
 

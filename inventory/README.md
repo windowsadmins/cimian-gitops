@@ -16,10 +16,10 @@ the columns mean.
 | `serial` | The join key. Every downstream system keys on this. |
 | `asset` | The asset tag on the sticker — what a human quotes at you. |
 | `platform` | Which agent owns the machine. This kit's sample fleet is all `Windows`. |
-| `catalog` | The software tier: Staff, Faculty, Curriculum, Kiosk, Provisioning. |
+| `catalog` | The software tier: Office, Academic, Teaching, Signage, Intake. |
 | `area` | The department or functional grouping. |
 | `location` | The room. |
-| `usage` | `Assigned` (one person) or `Shared` (many). The most load-bearing column. |
+| `usage` | `Issued` (one person) or `Pooled` (many). The most load-bearing column. |
 | `status` | Active, Retired, Lost, New. Decides whether the device should exist in any system. |
 | `allocation` | Human-readable "who or what this is" — a person, or a lab bench. |
 | `username` | The account that gets the primary-user association. Empty on shared devices. |
@@ -31,7 +31,7 @@ that order, broadest to narrowest. That ordering is the whole architecture:
 
 ```
 inventory columns   usage / catalog / area / location
-Entra group ladder  Devices-{usage}-{catalog}-{area}-{location}
+Entra group ladder  Endpoints-{usage}-{catalog}-{area}-{location}
 manifest path       manifests/{usage}/{catalog}/{area}.yaml
 ```
 

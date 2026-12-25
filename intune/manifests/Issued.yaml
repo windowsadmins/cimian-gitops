@@ -1,10 +1,10 @@
-# Every 1:1 device. Maps to Devices-Assigned.
+# Every 1:1 device. Maps to Endpoints-Issued.
 #
 # The first keys are Cimian's and Cimian acts on them. managed_apps,
 # managed_profiles and managed_scripts are read only by this kit's pipeline and
 # ignored by the client, which is what lets one reviewed file describe both what
 # the agent does and what MDM does.
-name: Assigned
+name: Issued
 catalogs:
 - Production
 
@@ -23,8 +23,8 @@ managed_apps:
 - Company Portal
 
 managed_profiles:
-- AssignedEdgePrefs
-- AssignedWindowsUpdateRing
+- IssuedEdgePrefs
+- IssuedWindowsUpdateRing
 
 managed_scripts:
 - RemediateAgentOwnership

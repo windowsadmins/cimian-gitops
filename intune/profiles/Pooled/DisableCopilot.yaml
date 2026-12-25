@@ -9,7 +9,7 @@ catalogs: [Development, Testing, Staging, Production]
 
 assignments:
   include:
-    - Devices-Shared
+    - Endpoints-Pooled
 
 omaSettings:
   - displayName: "Turn off Windows Copilot"

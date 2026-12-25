@@ -19,7 +19,7 @@ only then let it write.
 
 | Path | What it is |
 |---|---|
-| `manifests/` | The sample manifest tree. A path is an address: `manifests/Assigned/Staff/IT.yaml` is the group `Devices-Assigned-Staff-IT`. |
+| `manifests/` | The sample manifest tree. A path is an address: `manifests/Issued/Office/Systems.yaml` is the group `Endpoints-Issued-Office-Systems`. |
 | `profiles/` | Profile definitions the manifests name. |
 | `checks/catalog_waterfall.py` | The Cimian-only check: every profile and managed app declares a cumulative prefix of Development, Testing, Staging, Production. |
 | `pipelines/azure/intune-mgmt.yml` | Azure Pipelines caller for the intune-gitops stages template. |
